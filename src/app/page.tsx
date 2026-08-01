@@ -35,7 +35,10 @@ export default function Page() {
     { id: '5', name: 'Utilities & Tax', expenses: [] },
     { id: '6', name: 'Fun', expenses: [] },
     { id: '7', name: 'Personal Dev', expenses: [] },
-    { id: '8', name: 'Subscriptions', expenses: [] },
+    { id: '8', name: 'Gift', expenses: [] },
+    { id: '9', name: 'Subscriptions', expenses: [] },
+    { id: '10', name: 'Beauty', expenses: [] },
+    { id: '11', name: 'Travel', expenses: [] },
   ]);
 
   const [newCategoryName, setNewCategoryName] = useState('');
