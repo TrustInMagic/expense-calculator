@@ -44,7 +44,7 @@ export default function Page() {
   const [newCategoryName, setNewCategoryName] = useState('');
 
   // Per-category expense input form state
-  // Stores selected currency and split percentage persistently for each category
+  // Stores selected currency and split percentage for each category
   const [expenseInputs, setExpenseInputs] = useState<
     Record<string, { amount: string; currency?: string; splitPercentage: number }>
   >({});
@@ -52,6 +52,21 @@ export default function Page() {
   // Custom currency rate form state
   const [newCurrencyCode, setNewCurrencyCode] = useState('');
   const [newCurrencyRate, setNewCurrencyRate] = useState('');
+
+  // Handle global currency change -> updates all category inputs simultaneously
+  const handleGlobalCurrencyChange = (newCurrency: string) => {
+    setSelectedCurrency(newCurrency);
+    setExpenseInputs(prev => {
+      const updated = { ...prev };
+      Object.keys(updated).forEach(catId => {
+        updated[catId] = {
+          ...updated[catId],
+          currency: newCurrency,
+        };
+      });
+      return updated;
+    });
+  };
 
   // Helper: Convert any amount in a given currency to EUR
   const convertToEUR = (amount: number, currency: string): number => {
@@ -85,7 +100,8 @@ export default function Page() {
       ...prev,
       [categoryId]: {
         amount: field === 'amount' ? (value as string) : prev[categoryId]?.amount || '',
-        currency: field === 'currency' ? (value as string) : prev[categoryId]?.currency,
+        currency:
+          field === 'currency' ? (value as string) : prev[categoryId]?.currency || selectedCurrency,
         splitPercentage:
           field === 'splitPercentage'
             ? (value as number)
@@ -164,7 +180,7 @@ export default function Page() {
     const rate = parseFloat(newCurrencyRate);
     if (code && !isNaN(rate) && rate > 0) {
       setExchangeRates(prev => ({ ...prev, [code]: rate }));
-      setSelectedCurrency(code);
+      handleGlobalCurrencyChange(code);
       setNewCurrencyCode('');
       setNewCurrencyRate('');
     }
@@ -203,14 +219,14 @@ export default function Page() {
         <section style={styles.sectionCard}>
           <div style={styles.globalCurrencyContainer}>
             <div style={{ flex: 1 }}>
-              <label style={styles.fieldLabel}>Global Default Currency</label>
+              <label style={styles.fieldLabel}>Global Entry Currency</label>
               <p style={styles.fieldHelper}>
-                Select default currency for categories without a specific override:
+                Changes the active currency across all category inputs below:
               </p>
             </div>
             <select
               value={selectedCurrency}
-              onChange={e => setSelectedCurrency(e.target.value)}
+              onChange={e => handleGlobalCurrencyChange(e.target.value)}
               style={styles.primarySelect}
             >
               {Object.keys(exchangeRates).map(curr => (
@@ -323,7 +339,7 @@ export default function Page() {
                       style={styles.amountInput}
                     />
 
-                    {/* Per-category currency selector (persists for future entries) */}
+                    {/* Per-category currency selector */}
                     <select
                       value={activeCurrency}
                       onChange={e =>
