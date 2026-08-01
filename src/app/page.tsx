@@ -6,7 +6,7 @@ interface Expense {
   id: string;
   amount: number;
   currency: string;
-  isSplit: boolean;
+  splitPercentage: number;
 }
 
 interface Category {
@@ -41,8 +41,9 @@ export default function Page() {
   const [newCategoryName, setNewCategoryName] = useState('');
 
   // Per-category expense input form state
+  // Stores selected currency and split percentage persistently for each category
   const [expenseInputs, setExpenseInputs] = useState<
-    Record<string, { amount: string; currency?: string; isSplit: boolean }>
+    Record<string, { amount: string; currency?: string; splitPercentage: number }>
   >({});
 
   // Custom currency rate form state
@@ -74,29 +75,35 @@ export default function Page() {
   // Handle per-category form updates
   const handleExpenseInputChange = (
     categoryId: string,
-    field: 'amount' | 'currency' | 'isSplit',
-    value: string | boolean
+    field: 'amount' | 'currency' | 'splitPercentage',
+    value: string | number
   ) => {
     setExpenseInputs(prev => ({
       ...prev,
       [categoryId]: {
         amount: field === 'amount' ? (value as string) : prev[categoryId]?.amount || '',
         currency: field === 'currency' ? (value as string) : prev[categoryId]?.currency,
-        isSplit: field === 'isSplit' ? (value as boolean) : prev[categoryId]?.isSplit || false,
+        splitPercentage:
+          field === 'splitPercentage'
+            ? (value as number)
+            : (prev[categoryId]?.splitPercentage ?? 100),
       },
     }));
   };
 
   // Add Expense to Category
   const handleAddExpense = (categoryId: string) => {
-    const input = expenseInputs[categoryId] || { amount: '', isSplit: false };
+    const input = expenseInputs[categoryId] || { amount: '', splitPercentage: 100 };
     const amountVal = parseFloat(input.amount);
 
     if (isNaN(amountVal) || amountVal <= 0) return;
 
-    // Use the per-category currency override if set, otherwise fallback to top global currency
+    // Use category-specific currency if selected, otherwise global currency
     const expenseCurrency = input.currency || selectedCurrency;
-    const finalAmount = input.isSplit ? amountVal / 2 : amountVal;
+    const splitPct = input.splitPercentage ?? 100;
+
+    // Calculate actual portion to add based on split percentage
+    const finalAmount = amountVal * (splitPct / 100);
 
     setCategories(prev =>
       prev.map(cat => {
@@ -109,7 +116,7 @@ export default function Page() {
                 id: Date.now().toString() + Math.random().toString(36).substring(2, 5),
                 amount: finalAmount,
                 currency: expenseCurrency,
-                isSplit: input.isSplit,
+                splitPercentage: splitPct,
               },
             ],
           };
@@ -118,10 +125,13 @@ export default function Page() {
       })
     );
 
-    // Reset input for this category
+    // Reset amount after submit, but PERSIST currency & split percentage selection
     setExpenseInputs(prev => ({
       ...prev,
-      [categoryId]: { amount: '', currency: undefined, isSplit: false },
+      [categoryId]: {
+        ...prev[categoryId],
+        amount: '',
+      },
     }));
   };
 
@@ -190,10 +200,9 @@ export default function Page() {
         <section style={styles.sectionCard}>
           <div style={styles.globalCurrencyContainer}>
             <div style={{ flex: 1 }}>
-              <label style={styles.fieldLabel}>Global Entry Currency</label>
+              <label style={styles.fieldLabel}>Global Default Currency</label>
               <p style={styles.fieldHelper}>
-                Select the currency you want to use when adding expenses across all categories
-                below:
+                Select default currency for categories without a specific override:
               </p>
             </div>
             <select
@@ -277,7 +286,7 @@ export default function Page() {
             const currentInput = expenseInputs[category.id] || {
               amount: '',
               currency: undefined,
-              isSplit: false,
+              splitPercentage: 100,
             };
 
             const activeCurrency = currentInput.currency || selectedCurrency;
@@ -311,7 +320,7 @@ export default function Page() {
                       style={styles.amountInput}
                     />
 
-                    {/* Override dropdown per category */}
+                    {/* Per-category currency selector (persists for future entries) */}
                     <select
                       value={activeCurrency}
                       onChange={e =>
@@ -334,17 +343,32 @@ export default function Page() {
                     </button>
                   </div>
 
-                  <label style={styles.checkboxLabel}>
-                    <input
-                      type="checkbox"
-                      checked={currentInput.isSplit}
+                  {/* Split Percentage Selector */}
+                  <div style={styles.splitRow}>
+                    <span style={styles.splitLabel}>My Share / Split:</span>
+                    <select
+                      value={currentInput.splitPercentage ?? 100}
                       onChange={e =>
-                        handleExpenseInputChange(category.id, 'isSplit', e.target.checked)
+                        handleExpenseInputChange(
+                          category.id,
+                          'splitPercentage',
+                          parseInt(e.target.value, 10)
+                        )
                       }
-                      style={{ cursor: 'pointer' }}
-                    />
-                    Split expense (Divide amount by 2)
-                  </label>
+                      style={styles.splitSelect}
+                    >
+                      <option value={100}>100% (Full amount)</option>
+                      <option value={90}>90% share</option>
+                      <option value={80}>80% share</option>
+                      <option value={70}>70% share</option>
+                      <option value={60}>60% share</option>
+                      <option value={50}>50% (Half split)</option>
+                      <option value={40}>40% share</option>
+                      <option value={30}>30% share</option>
+                      <option value={20}>20% share</option>
+                      <option value={10}>10% share</option>
+                    </select>
+                  </div>
                 </div>
 
                 {/* List of items */}
@@ -365,7 +389,9 @@ export default function Page() {
                                 (≈ €{eurEquivalent.toFixed(2)})
                               </span>
                             )}
-                            {exp.isSplit && <span style={styles.splitBadge}>½ Split</span>}
+                            {exp.splitPercentage < 100 && (
+                              <span style={styles.splitBadge}>{exp.splitPercentage}% Share</span>
+                            )}
                           </div>
                           <button
                             onClick={() => handleRemoveExpense(category.id, exp.id)}
@@ -658,12 +684,29 @@ const styles: Record<string, React.CSSProperties> = {
     fontWeight: '500',
     cursor: 'pointer',
   },
-  checkboxLabel: {
-    fontSize: '0.75rem',
-    color: '#64748b',
+  splitRow: {
     display: 'flex',
     alignItems: 'center',
-    gap: '0.4rem',
+    justifyContent: 'space-between',
+    gap: '0.5rem',
+    backgroundColor: '#f8fafc',
+    padding: '0.3rem 0.5rem',
+    borderRadius: '6px',
+    border: '1px solid #f1f5f9',
+  },
+  splitLabel: {
+    fontSize: '0.75rem',
+    color: '#64748b',
+    fontWeight: '500',
+  },
+  splitSelect: {
+    backgroundColor: '#ffffff',
+    border: '1px solid #cbd5e1',
+    borderRadius: '6px',
+    padding: '0.25rem 0.4rem',
+    fontSize: '0.75rem',
+    color: '#334155',
+    outline: 'none',
     cursor: 'pointer',
   },
   expenseList: {
