@@ -1,382 +1,734 @@
 'use client';
+
 import React, { useState } from 'react';
 
-interface Category {
-  name: string;
-  expenses: number[];
+interface Expense {
+  id: string;
+  amount: number;
+  currency: string;
+  isSplit: boolean;
 }
 
-function App() {
-  const [exchangeRate, setExchangeRate] = useState<number>(4.97);
-  const [categories, setCategories] = useState<Category[]>([
-    { name: 'Groceries', expenses: [] },
-    { name: 'Eating Out', expenses: [] },
-    { name: 'Transportation', expenses: [] },
-    { name: 'Health', expenses: [] },
-    { name: 'Utilities & Tax', expenses: [] },
-    { name: 'Fun', expenses: [] },
-    { name: 'Pers Dev', expenses: [] },
-    { name: 'Gift', expenses: [] },
-    { name: 'Subscriptions', expenses: [] },
-    { name: 'Beauty', expenses: [] },
-    { name: 'Travel', expenses: [] },
-  ]);
-  const [newCategoryName, setNewCategoryName] = useState<string>('');
+interface Category {
+  id: string;
+  name: string;
+  expenses: Expense[];
+}
 
-  const addCategory = () => {
-    if (newCategoryName.trim() === '') return;
-    setCategories([...categories, { name: newCategoryName, expenses: [] }]);
+export default function Page() {
+  // Global Active Currency for adding expenses across all categories
+  const [selectedCurrency, setSelectedCurrency] = useState<string>('EUR');
+
+  // Exchange rates relative to 1 EUR (e.g. 1 EUR = 4.97 RON)
+  const [exchangeRates, setExchangeRates] = useState<Record<string, number>>({
+    EUR: 1.0,
+    RON: 4.97,
+    USD: 1.08,
+    GBP: 0.85,
+  });
+
+  const [categories, setCategories] = useState<Category[]>([
+    { id: '1', name: 'Groceries', expenses: [] },
+    { id: '2', name: 'Eating Out', expenses: [] },
+    { id: '3', name: 'Transportation', expenses: [] },
+    { id: '4', name: 'Health', expenses: [] },
+    { id: '5', name: 'Utilities & Tax', expenses: [] },
+    { id: '6', name: 'Fun', expenses: [] },
+    { id: '7', name: 'Personal Dev', expenses: [] },
+    { id: '8', name: 'Subscriptions', expenses: [] },
+  ]);
+
+  const [newCategoryName, setNewCategoryName] = useState('');
+
+  // Per-category expense input form state
+  const [expenseInputs, setExpenseInputs] = useState<
+    Record<string, { amount: string; currency?: string; isSplit: boolean }>
+  >({});
+
+  // Custom currency rate form state
+  const [newCurrencyCode, setNewCurrencyCode] = useState('');
+  const [newCurrencyRate, setNewCurrencyRate] = useState('');
+
+  // Helper: Convert any amount in a given currency to EUR
+  const convertToEUR = (amount: number, currency: string): number => {
+    if (currency === 'EUR') return amount;
+    const rate = exchangeRates[currency] || 1;
+    return rate > 0 ? amount / rate : amount;
+  };
+
+  // Add Category
+  const handleAddCategory = () => {
+    if (!newCategoryName.trim()) return;
+    setCategories([
+      ...categories,
+      { id: Date.now().toString(), name: newCategoryName.trim(), expenses: [] },
+    ]);
     setNewCategoryName('');
   };
 
-  const addExpense = (categoryIndex: number, amount: number) => {
-    if (isNaN(amount) || amount <= 0) return;
-    const updatedCategories = [...categories];
-    updatedCategories[categoryIndex].expenses.push(amount);
-    setCategories(updatedCategories);
+  // Remove Category
+  const handleRemoveCategory = (categoryId: string) => {
+    setCategories(categories.filter(cat => cat.id !== categoryId));
   };
 
-  const removeExpense = (categoryIndex: number, expenseIndex: number) => {
-    const updatedCategories = [...categories];
-    updatedCategories[categoryIndex].expenses.splice(expenseIndex, 1);
-    setCategories(updatedCategories);
-  };
-
-  const removeCategory = (categoryIndex: number) => {
-    const updatedCategories = categories.filter((_, index) => index !== categoryIndex);
-    setCategories(updatedCategories);
-  };
-
-  const handleAddExpenseClick = (categoryIndex: number) => {
-    const input = document.getElementById(`expense-${categoryIndex}`) as HTMLInputElement | null;
-    const checkbox = document.getElementById(`split-${categoryIndex}`) as HTMLInputElement | null;
-
-    if (!input) return;
-
-    let amount = parseFloat(input.value);
-    if (checkbox?.checked) {
-      amount = amount / 2;
-    }
-
-    addExpense(categoryIndex, amount);
-    input.value = '';
-  };
-
-  const handleExpenseKeyDown = (
-    e: React.KeyboardEvent<HTMLInputElement>,
-    categoryIndex: number
+  // Handle per-category form updates
+  const handleExpenseInputChange = (
+    categoryId: string,
+    field: 'amount' | 'currency' | 'isSplit',
+    value: string | boolean
   ) => {
-    if (e.key === 'Enter') {
-      handleAddExpenseClick(categoryIndex);
+    setExpenseInputs(prev => ({
+      ...prev,
+      [categoryId]: {
+        amount: field === 'amount' ? (value as string) : prev[categoryId]?.amount || '',
+        currency: field === 'currency' ? (value as string) : prev[categoryId]?.currency,
+        isSplit: field === 'isSplit' ? (value as boolean) : prev[categoryId]?.isSplit || false,
+      },
+    }));
+  };
+
+  // Add Expense to Category
+  const handleAddExpense = (categoryId: string) => {
+    const input = expenseInputs[categoryId] || { amount: '', isSplit: false };
+    const amountVal = parseFloat(input.amount);
+
+    if (isNaN(amountVal) || amountVal <= 0) return;
+
+    // Use the per-category currency override if set, otherwise fallback to top global currency
+    const expenseCurrency = input.currency || selectedCurrency;
+    const finalAmount = input.isSplit ? amountVal / 2 : amountVal;
+
+    setCategories(prev =>
+      prev.map(cat => {
+        if (cat.id === categoryId) {
+          return {
+            ...cat,
+            expenses: [
+              ...cat.expenses,
+              {
+                id: Date.now().toString() + Math.random().toString(36).substring(2, 5),
+                amount: finalAmount,
+                currency: expenseCurrency,
+                isSplit: input.isSplit,
+              },
+            ],
+          };
+        }
+        return cat;
+      })
+    );
+
+    // Reset input for this category
+    setExpenseInputs(prev => ({
+      ...prev,
+      [categoryId]: { amount: '', currency: undefined, isSplit: false },
+    }));
+  };
+
+  // Remove Expense
+  const handleRemoveExpense = (categoryId: string, expenseId: string) => {
+    setCategories(prev =>
+      prev.map(cat => {
+        if (cat.id === categoryId) {
+          return {
+            ...cat,
+            expenses: cat.expenses.filter(exp => exp.id !== expenseId),
+          };
+        }
+        return cat;
+      })
+    );
+  };
+
+  // Update Exchange Rate
+  const handleRateChange = (currency: string, rate: number) => {
+    setExchangeRates(prev => ({ ...prev, [currency]: rate }));
+  };
+
+  // Add Custom Currency
+  const handleAddCustomCurrency = () => {
+    const code = newCurrencyCode.trim().toUpperCase();
+    const rate = parseFloat(newCurrencyRate);
+    if (code && !isNaN(rate) && rate > 0) {
+      setExchangeRates(prev => ({ ...prev, [code]: rate }));
+      setSelectedCurrency(code);
+      setNewCurrencyCode('');
+      setNewCurrencyRate('');
     }
   };
 
-  const handleExchangeRateChange = (e: React.ChangeEvent<HTMLInputElement>) => {
-    setExchangeRate(parseFloat(e.target.value));
+  // Calculate category total in EUR
+  const calculateCategoryTotalEUR = (expenses: Expense[]): number => {
+    return expenses.reduce((sum, exp) => sum + convertToEUR(exp.amount, exp.currency), 0);
   };
 
-  const handleNewCategoryChange = (e: React.ChangeEvent<HTMLInputElement>) => {
-    setNewCategoryName(e.target.value);
-  };
-
-  const handleNewCategoryKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
-    if (e.key === 'Enter') {
-      addCategory();
-    }
-  };
-
-  const calculateCategorySumRON = (expenses: number[]): number => {
-    return expenses.reduce((sum, exp) => sum + exp, 0);
-  };
-
-  const calculateCategorySumEUR = (sumRON: number): string => {
-    return exchangeRate > 0 ? (sumRON / exchangeRate).toFixed(2) : '0.00';
-  };
+  // Grand Total in EUR
+  const grandTotalEUR = categories.reduce(
+    (sum, cat) => sum + calculateCategoryTotalEUR(cat.expenses),
+    0
+  );
 
   return (
-    <div
-      style={{
-        minHeight: '100vh',
-        background: 'linear-gradient(to bottom right, #eff6ff, #f3f4f6)',
-        padding: '1rem',
-      }}
-    >
-      <div
-        style={{
-          maxWidth: '72rem',
-          margin: '0 auto',
-          background: 'white',
-          boxShadow: '0 25px 50px -12px rgba(0, 0, 0, 0.25)',
-          borderRadius: '1rem',
-          padding: '1rem',
-        }}
-      >
-        <h1
-          style={{
-            fontSize: '1.5rem',
-            fontWeight: '800',
-            color: '#111827',
-            marginBottom: '1rem',
-            letterSpacing: '-0.025em',
-          }}
-        >
-          Monthly Expenses Calculator
-        </h1>
-
-        <div style={{ marginBottom: '1rem' }}>
-          <label
-            style={{
-              display: 'block',
-              fontSize: '0.75rem',
-              fontWeight: '600',
-              color: '#111827',
-              marginBottom: '0.25rem',
-            }}
-          >
-            Exchange Rate (RON per EUR):
-          </label>
-          <input
-            type="number"
-            value={exchangeRate}
-            onChange={handleExchangeRateChange}
-            step="0.01"
-            min="0"
-            style={{
-              width: '100%',
-              border: '1px solid #d1d5db',
-              borderRadius: '0.5rem',
-              padding: '0.5rem',
-              color: '#111827',
-              outline: 'none',
-            }}
-          />
-        </div>
-
-        <div style={{ marginBottom: '1rem' }}>
-          <label
-            style={{
-              display: 'block',
-              fontSize: '0.75rem',
-              fontWeight: '600',
-              color: '#111827',
-              marginBottom: '0.25rem',
-            }}
-          >
-            Add New Category:
-          </label>
-          <div style={{ display: 'flex' }}>
-            <input
-              type="text"
-              value={newCategoryName}
-              onChange={handleNewCategoryChange}
-              onKeyDown={handleNewCategoryKeyDown}
-              style={{
-                flexGrow: 1,
-                border: '1px solid #d1d5db',
-                borderRadius: '0.5rem',
-                padding: '0.5rem',
-                marginRight: '0.5rem',
-                color: '#111827',
-                outline: 'none',
-              }}
-            />
-            <button
-              onClick={addCategory}
-              style={{
-                background: '#2563eb',
-                color: 'white',
-                padding: '0.5rem 1rem',
-                borderRadius: '0.5rem',
-                border: 'none',
-                cursor: 'pointer',
-                fontWeight: '500',
-              }}
-            >
-              Add
-            </button>
+    <div style={styles.pageBackground}>
+      <div style={styles.container}>
+        {/* Header & Grand Total */}
+        <header style={styles.header}>
+          <div>
+            <h1 style={styles.title}>Monthly Expenses Calculator</h1>
+            <p style={styles.subtitle}>
+              Track multi-currency expenses converted automatically to EUR.
+            </p>
           </div>
-        </div>
 
-        <div
-          style={{
-            display: 'grid',
-            gridTemplateColumns: 'repeat(auto-fill, minmax(300px, 1fr))',
-            gap: '1rem',
-          }}
-        >
-          {categories.map((category, index) => (
-            <div
-              key={index}
-              style={{
-                background: '#f9fafb',
-                border: '1px solid #e5e7eb',
-                borderRadius: '0.75rem',
-                padding: '1rem',
-                position: 'relative',
-              }}
+          <div style={styles.grandTotalCard}>
+            <span style={styles.grandTotalLabel}>Grand Total (EUR)</span>
+            <span style={styles.grandTotalValue}>€{grandTotalEUR.toFixed(2)}</span>
+          </div>
+        </header>
+
+        {/* Global Currency & Exchange Rate Bar */}
+        <section style={styles.sectionCard}>
+          <div style={styles.globalCurrencyContainer}>
+            <div style={{ flex: 1 }}>
+              <label style={styles.fieldLabel}>Global Entry Currency</label>
+              <p style={styles.fieldHelper}>
+                Select the currency you want to use when adding expenses across all categories
+                below:
+              </p>
+            </div>
+            <select
+              value={selectedCurrency}
+              onChange={e => setSelectedCurrency(e.target.value)}
+              style={styles.primarySelect}
             >
-              <div
-                style={{
-                  display: 'flex',
-                  justifyContent: 'space-between',
-                  alignItems: 'center',
-                  marginBottom: '0.5rem',
-                }}
-              >
-                <h3
-                  style={{
-                    fontSize: '1.125rem',
-                    fontWeight: '700',
-                    color: '#111827',
-                  }}
-                >
-                  {category.name}
-                </h3>
-                <button
-                  onClick={() => removeCategory(index)}
-                  style={{
-                    color: '#dc2626',
-                    background: 'none',
-                    border: 'none',
-                    cursor: 'pointer',
-                    fontWeight: '500',
-                    fontSize: '0.75rem',
-                  }}
-                >
-                  X
-                </button>
-              </div>
+              {Object.keys(exchangeRates).map(curr => (
+                <option key={curr} value={curr}>
+                  {curr}
+                </option>
+              ))}
+            </select>
+          </div>
 
-              <div style={{ marginBottom: '0.5rem' }}>
-                <label
-                  style={{
-                    display: 'block',
-                    fontSize: '0.75rem',
-                    fontWeight: '600',
-                    color: '#111827',
-                    marginBottom: '0.25rem',
-                  }}
-                >
-                  Add Expense (RON):
-                </label>
-                <div style={{ display: 'flex', marginBottom: '0.5rem' }}>
+          <hr style={styles.divider} />
+
+          <span style={styles.fieldLabel}>Exchange Rates (1 EUR = X Foreign Currency)</span>
+          <div style={styles.ratesGrid}>
+            {Object.entries(exchangeRates).map(([curr, rate]) => (
+              <div key={curr} style={styles.rateBox}>
+                <span style={styles.rateCode}>{curr}</span>
+                {curr === 'EUR' ? (
+                  <span style={styles.rateStatic}>1.00</span>
+                ) : (
                   <input
                     type="number"
-                    id={`expense-${index}`}
                     step="0.01"
                     min="0"
-                    onKeyDown={e => handleExpenseKeyDown(e, index)}
-                    style={{
-                      flexGrow: 1,
-                      border: '1px solid #d1d5db',
-                      borderRadius: '0.5rem',
-                      padding: '0.5rem',
-                      marginRight: '0.5rem',
-                      color: '#111827',
-                      outline: 'none',
-                    }}
+                    value={rate}
+                    onChange={e => handleRateChange(curr, parseFloat(e.target.value) || 0)}
+                    style={styles.rateInput}
                   />
+                )}
+              </div>
+            ))}
+          </div>
+
+          {/* Custom currency row */}
+          <div style={styles.customCurrencyRow}>
+            <input
+              type="text"
+              placeholder="Code (e.g. CAD)"
+              maxLength={4}
+              value={newCurrencyCode}
+              onChange={e => setNewCurrencyCode(e.target.value)}
+              style={styles.smallInput}
+            />
+            <input
+              type="number"
+              step="0.01"
+              placeholder="Rate per 1 EUR"
+              value={newCurrencyRate}
+              onChange={e => setNewCurrencyRate(e.target.value)}
+              style={styles.smallInput}
+            />
+            <button onClick={handleAddCustomCurrency} style={styles.secondaryButton}>
+              + Add Currency Rate
+            </button>
+          </div>
+        </section>
+
+        {/* Create Category Input */}
+        <section style={styles.addCategoryRow}>
+          <input
+            type="text"
+            placeholder="New Category Name..."
+            value={newCategoryName}
+            onChange={e => setNewCategoryName(e.target.value)}
+            onKeyDown={e => e.key === 'Enter' && handleAddCategory()}
+            style={styles.categoryInput}
+          />
+          <button onClick={handleAddCategory} style={styles.primaryButton}>
+            Add Category
+          </button>
+        </section>
+
+        {/* Category Cards Grid */}
+        <main style={styles.grid}>
+          {categories.map(category => {
+            const currentInput = expenseInputs[category.id] || {
+              amount: '',
+              currency: undefined,
+              isSplit: false,
+            };
+
+            const activeCurrency = currentInput.currency || selectedCurrency;
+            const categoryTotalEUR = calculateCategoryTotalEUR(category.expenses);
+
+            return (
+              <div key={category.id} style={styles.categoryCard}>
+                <div style={styles.cardHeader}>
+                  <h3 style={styles.categoryTitle}>{category.name}</h3>
                   <button
-                    onClick={() => handleAddExpenseClick(index)}
-                    style={{
-                      background: '#16a34a',
-                      color: 'white',
-                      padding: '0.5rem 1rem',
-                      borderRadius: '0.5rem',
-                      border: 'none',
-                      cursor: 'pointer',
-                      fontWeight: '500',
-                    }}
+                    onClick={() => handleRemoveCategory(category.id)}
+                    style={styles.removeCategoryBtn}
+                    title="Remove Category"
                   >
-                    Add
+                    ✕
                   </button>
                 </div>
-                <div style={{ display: 'flex', alignItems: 'center' }}>
-                  <input
-                    type="checkbox"
-                    id={`split-${index}`}
-                    style={{
-                      marginRight: '0.5rem',
-                      height: '1rem',
-                      width: '1rem',
-                      cursor: 'pointer',
-                    }}
-                  />
-                  <label
-                    htmlFor={`split-${index}`}
-                    style={{
-                      fontSize: '0.75rem',
-                      color: '#111827',
-                      cursor: 'pointer',
-                    }}
-                  >
-                    Split (divide by 2)
+
+                {/* Expense Input Controls */}
+                <div style={styles.expenseFormGroup}>
+                  <div style={styles.inputFlexRow}>
+                    <input
+                      type="number"
+                      step="0.01"
+                      placeholder={`Amount in ${activeCurrency}`}
+                      value={currentInput.amount}
+                      onChange={e =>
+                        handleExpenseInputChange(category.id, 'amount', e.target.value)
+                      }
+                      onKeyDown={e => e.key === 'Enter' && handleAddExpense(category.id)}
+                      style={styles.amountInput}
+                    />
+
+                    {/* Override dropdown per category */}
+                    <select
+                      value={activeCurrency}
+                      onChange={e =>
+                        handleExpenseInputChange(category.id, 'currency', e.target.value)
+                      }
+                      style={styles.miniSelect}
+                    >
+                      {Object.keys(exchangeRates).map(curr => (
+                        <option key={curr} value={curr}>
+                          {curr}
+                        </option>
+                      ))}
+                    </select>
+
+                    <button
+                      onClick={() => handleAddExpense(category.id)}
+                      style={styles.addExpenseBtn}
+                    >
+                      Add
+                    </button>
+                  </div>
+
+                  <label style={styles.checkboxLabel}>
+                    <input
+                      type="checkbox"
+                      checked={currentInput.isSplit}
+                      onChange={e =>
+                        handleExpenseInputChange(category.id, 'isSplit', e.target.checked)
+                      }
+                      style={{ cursor: 'pointer' }}
+                    />
+                    Split expense (Divide amount by 2)
                   </label>
                 </div>
-              </div>
 
-              <ul
-                style={{
-                  listStyle: 'none',
-                  padding: 0,
-                  margin: '0 0 0.5rem 0',
-                }}
-              >
-                {category.expenses.map((exp, expIndex) => (
-                  <li
-                    key={expIndex}
-                    style={{
-                      display: 'flex',
-                      justifyContent: 'space-between',
-                      alignItems: 'center',
-                      background: 'white',
-                      border: '1px solid #e5e7eb',
-                      borderRadius: '0.5rem',
-                      padding: '0.5rem',
-                      boxShadow: '0 1px 2px 0 rgba(0, 0, 0, 0.05)',
-                      fontSize: '0.875rem',
-                      marginBottom: '0.25rem',
-                    }}
-                  >
-                    <span style={{ color: '#111827' }}>{exp.toFixed(2)} RON</span>
-                    <button
-                      onClick={() => removeExpense(index, expIndex)}
-                      style={{
-                        color: '#dc2626',
-                        background: 'none',
-                        border: 'none',
-                        cursor: 'pointer',
-                        fontWeight: '500',
-                        fontSize: '0.75rem',
-                      }}
-                    >
-                      Remove
-                    </button>
-                  </li>
-                ))}
-              </ul>
+                {/* List of items */}
+                <ul style={styles.expenseList}>
+                  {category.expenses.length === 0 ? (
+                    <p style={styles.emptyText}>No expenses added yet</p>
+                  ) : (
+                    category.expenses.map(exp => {
+                      const eurEquivalent = convertToEUR(exp.amount, exp.currency);
+                      return (
+                        <li key={exp.id} style={styles.expenseItem}>
+                          <div>
+                            <span style={styles.expenseAmount}>
+                              {exp.amount.toFixed(2)} {exp.currency}
+                            </span>
+                            {exp.currency !== 'EUR' && (
+                              <span style={styles.convertedText}>
+                                (≈ €{eurEquivalent.toFixed(2)})
+                              </span>
+                            )}
+                            {exp.isSplit && <span style={styles.splitBadge}>½ Split</span>}
+                          </div>
+                          <button
+                            onClick={() => handleRemoveExpense(category.id, exp.id)}
+                            style={styles.removeExpenseBtn}
+                          >
+                            ✕
+                          </button>
+                        </li>
+                      );
+                    })
+                  )}
+                </ul>
 
-              <div
-                style={{
-                  display: 'grid',
-                  gridTemplateColumns: '1fr 1fr',
-                  gap: '0.5rem',
-                  fontSize: '0.875rem',
-                }}
-              >
-                <p style={{ fontWeight: '700', color: '#111827', margin: 0 }}>
-                  RON: {calculateCategorySumRON(category.expenses).toFixed(2)}
-                </p>
-                <p style={{ fontWeight: '700', color: '#111827', margin: 0 }}>
-                  EUR: {calculateCategorySumEUR(calculateCategorySumRON(category.expenses))}
-                </p>
+                {/* Footer Subtotal */}
+                <div style={styles.cardFooter}>
+                  <span style={{ color: '#6b7280' }}>Total (EUR)</span>
+                  <span style={styles.subtotalValue}>€{categoryTotalEUR.toFixed(2)}</span>
+                </div>
               </div>
-            </div>
-          ))}
-        </div>
+            );
+          })}
+        </main>
       </div>
     </div>
   );
 }
 
-export default App;
+// Inline Minimal Modern Light Styles
+const styles: Record<string, React.CSSProperties> = {
+  pageBackground: {
+    minHeight: '100vh',
+    backgroundColor: '#f8fafc',
+    color: '#0f172a',
+    padding: '2rem 1rem',
+    fontFamily: '-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif',
+  },
+  container: {
+    maxWidth: '1120px',
+    margin: '0 auto',
+    display: 'flex',
+    flexDirection: 'column',
+    gap: '1.75rem',
+  },
+  header: {
+    display: 'flex',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    flexWrap: 'wrap',
+    gap: '1rem',
+    borderBottom: '1px solid #e2e8f0',
+    paddingBottom: '1.25rem',
+  },
+  title: {
+    fontSize: '1.75rem',
+    fontWeight: '700',
+    letterSpacing: '-0.02em',
+    margin: 0,
+    color: '#0f172a',
+  },
+  subtitle: {
+    fontSize: '0.875rem',
+    color: '#64748b',
+    margin: '0.25rem 0 0 0',
+  },
+  grandTotalCard: {
+    backgroundColor: '#ffffff',
+    border: '1px solid #e2e8f0',
+    borderRadius: '12px',
+    padding: '0.75rem 1.25rem',
+    display: 'flex',
+    flexDirection: 'column',
+    alignItems: 'flex-end',
+    boxShadow: '0 1px 3px 0 rgba(0, 0, 0, 0.05)',
+  },
+  grandTotalLabel: {
+    fontSize: '0.7rem',
+    textTransform: 'uppercase',
+    color: '#64748b',
+    letterSpacing: '0.05em',
+    fontWeight: '600',
+  },
+  grandTotalValue: {
+    fontSize: '1.5rem',
+    fontWeight: '700',
+    color: '#059669',
+  },
+  sectionCard: {
+    backgroundColor: '#ffffff',
+    border: '1px solid #e2e8f0',
+    borderRadius: '16px',
+    padding: '1.25rem',
+    display: 'flex',
+    flexDirection: 'column',
+    gap: '1rem',
+    boxShadow: '0 1px 3px 0 rgba(0, 0, 0, 0.03)',
+  },
+  globalCurrencyContainer: {
+    display: 'flex',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    flexWrap: 'wrap',
+    gap: '1rem',
+  },
+  fieldLabel: {
+    fontSize: '0.75rem',
+    fontWeight: '700',
+    color: '#334155',
+    textTransform: 'uppercase',
+    letterSpacing: '0.04em',
+    display: 'block',
+  },
+  fieldHelper: {
+    fontSize: '0.8rem',
+    color: '#64748b',
+    margin: '0.2rem 0 0 0',
+  },
+  primarySelect: {
+    backgroundColor: '#f1f5f9',
+    color: '#059669',
+    border: '1px solid #cbd5e1',
+    borderRadius: '10px',
+    padding: '0.6rem 1.2rem',
+    fontSize: '1rem',
+    fontWeight: '700',
+    outline: 'none',
+    cursor: 'pointer',
+  },
+  divider: {
+    borderColor: '#f1f5f9',
+    borderStyle: 'solid',
+    borderWidth: '1px 0 0 0',
+    margin: '0.25rem 0',
+  },
+  ratesGrid: {
+    display: 'grid',
+    gridTemplateColumns: 'repeat(auto-fill, minmax(110px, 1fr))',
+    gap: '0.6rem',
+  },
+  rateBox: {
+    backgroundColor: '#f8fafc',
+    border: '1px solid #e2e8f0',
+    borderRadius: '8px',
+    padding: '0.5rem',
+    display: 'flex',
+    flexDirection: 'column',
+    gap: '0.25rem',
+  },
+  rateCode: {
+    fontSize: '0.7rem',
+    color: '#64748b',
+    fontWeight: '700',
+  },
+  rateStatic: {
+    fontSize: '0.9rem',
+    fontWeight: '600',
+    color: '#334155',
+  },
+  rateInput: {
+    backgroundColor: 'transparent',
+    border: 'none',
+    color: '#0f172a',
+    fontSize: '0.9rem',
+    fontWeight: '600',
+    outline: 'none',
+    width: '100%',
+  },
+  customCurrencyRow: {
+    display: 'flex',
+    flexWrap: 'wrap',
+    gap: '0.5rem',
+    alignItems: 'center',
+    paddingTop: '0.5rem',
+  },
+  smallInput: {
+    backgroundColor: '#f8fafc',
+    border: '1px solid #cbd5e1',
+    borderRadius: '8px',
+    padding: '0.4rem 0.75rem',
+    fontSize: '0.8rem',
+    color: '#0f172a',
+    outline: 'none',
+  },
+  secondaryButton: {
+    backgroundColor: '#e2e8f0',
+    color: '#334155',
+    border: 'none',
+    borderRadius: '8px',
+    padding: '0.4rem 0.8rem',
+    fontSize: '0.8rem',
+    cursor: 'pointer',
+    fontWeight: '600',
+  },
+  addCategoryRow: {
+    display: 'flex',
+    gap: '0.5rem',
+  },
+  categoryInput: {
+    flex: 1,
+    backgroundColor: '#ffffff',
+    border: '1px solid #cbd5e1',
+    borderRadius: '12px',
+    padding: '0.75rem 1rem',
+    fontSize: '0.9rem',
+    color: '#0f172a',
+    outline: 'none',
+    boxShadow: '0 1px 2px 0 rgba(0, 0, 0, 0.02)',
+  },
+  primaryButton: {
+    backgroundColor: '#0f172a',
+    color: '#ffffff',
+    border: 'none',
+    borderRadius: '12px',
+    padding: '0.75rem 1.25rem',
+    fontSize: '0.9rem',
+    fontWeight: '600',
+    cursor: 'pointer',
+  },
+  grid: {
+    display: 'grid',
+    gridTemplateColumns: 'repeat(auto-fill, minmax(320px, 1fr))',
+    gap: '1.25rem',
+  },
+  categoryCard: {
+    backgroundColor: '#ffffff',
+    border: '1px solid #e2e8f0',
+    borderRadius: '16px',
+    padding: '1.25rem',
+    display: 'flex',
+    flexDirection: 'column',
+    justifyContent: 'space-between',
+    boxShadow: '0 1px 3px 0 rgba(0, 0, 0, 0.04)',
+  },
+  cardHeader: {
+    display: 'flex',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    borderBottom: '1px solid #f1f5f9',
+    paddingBottom: '0.75rem',
+  },
+  categoryTitle: {
+    margin: 0,
+    fontSize: '1.05rem',
+    fontWeight: '600',
+    color: '#0f172a',
+  },
+  removeCategoryBtn: {
+    background: 'none',
+    border: 'none',
+    color: '#94a3b8',
+    cursor: 'pointer',
+    fontSize: '0.85rem',
+  },
+  expenseFormGroup: {
+    margin: '1rem 0',
+    display: 'flex',
+    flexDirection: 'column',
+    gap: '0.6rem',
+  },
+  inputFlexRow: {
+    display: 'flex',
+    gap: '0.4rem',
+  },
+  amountInput: {
+    flex: 1,
+    backgroundColor: '#f8fafc',
+    border: '1px solid #cbd5e1',
+    borderRadius: '8px',
+    padding: '0.4rem 0.6rem',
+    fontSize: '0.85rem',
+    color: '#0f172a',
+    outline: 'none',
+  },
+  miniSelect: {
+    backgroundColor: '#f8fafc',
+    border: '1px solid #cbd5e1',
+    borderRadius: '8px',
+    padding: '0.4rem 0.4rem',
+    fontSize: '0.8rem',
+    color: '#475569',
+    outline: 'none',
+    cursor: 'pointer',
+  },
+  addExpenseBtn: {
+    backgroundColor: '#1e293b',
+    border: 'none',
+    color: '#ffffff',
+    borderRadius: '8px',
+    padding: '0.4rem 0.8rem',
+    fontSize: '0.8rem',
+    fontWeight: '500',
+    cursor: 'pointer',
+  },
+  checkboxLabel: {
+    fontSize: '0.75rem',
+    color: '#64748b',
+    display: 'flex',
+    alignItems: 'center',
+    gap: '0.4rem',
+    cursor: 'pointer',
+  },
+  expenseList: {
+    listStyle: 'none',
+    padding: 0,
+    margin: '0 0 1rem 0',
+    display: 'flex',
+    flexDirection: 'column',
+    gap: '0.4rem',
+    maxHeight: '160px',
+    overflowY: 'auto',
+  },
+  emptyText: {
+    fontSize: '0.75rem',
+    color: '#94a3b8',
+    textAlign: 'center',
+    padding: '0.75rem 0',
+    fontStyle: 'italic',
+  },
+  expenseItem: {
+    backgroundColor: '#f8fafc',
+    border: '1px solid #e2e8f0',
+    borderRadius: '8px',
+    padding: '0.4rem 0.6rem',
+    display: 'flex',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    fontSize: '0.8rem',
+  },
+  expenseAmount: {
+    fontWeight: '600',
+    color: '#0f172a',
+  },
+  convertedText: {
+    fontSize: '0.7rem',
+    color: '#64748b',
+    marginLeft: '0.4rem',
+  },
+  splitBadge: {
+    fontSize: '0.65rem',
+    backgroundColor: '#e2e8f0',
+    color: '#475569',
+    borderRadius: '4px',
+    padding: '0.1rem 0.3rem',
+    marginLeft: '0.4rem',
+    fontWeight: '500',
+  },
+  removeExpenseBtn: {
+    background: 'none',
+    border: 'none',
+    color: '#94a3b8',
+    cursor: 'pointer',
+    fontSize: '0.75rem',
+  },
+  cardFooter: {
+    borderTop: '1px solid #f1f5f9',
+    paddingTop: '0.75rem',
+    display: 'flex',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    fontSize: '0.85rem',
+  },
+  subtotalValue: {
+    fontWeight: '700',
+    fontSize: '1rem',
+    color: '#0f172a',
+  },
+};
